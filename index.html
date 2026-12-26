@@ -1432,14 +1432,18 @@
     </div>
   </footer>
 
-  <script>
+    <script>
+    const SUPABASE_URL = "https://pgsozrldjeoxkzluqdxm.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_QJjD8KCQ5oe8HIDreFM53w_VwKmBdpD";
+    const dzSupabase = (window.supabase && SUPABASE_URL.startsWith("https://"))
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+      : null;
+
     const FLAVOURS = [
       { id: "triple-chocolate", name: "Triple Chocolate", img: "IMG_0237.jpeg" },
       { id: "glazed", name: "Glazed", img: "IMG_0238.jpeg" },
-      { id: "cookies-n-cream", name: "Cookies n Cream", img: "IMG_0239.jpeg" },
-      { id: "kitkat", name: "KitKat", img: "IMG_0236.jpeg" },
-      { id: "pearl-kiss", name: "Pearl Kiss", img: "IMG_0235.jpeg" },
-      { id: "smore", name: "S'more", img: "IMG_0234.jpeg" }
+      { id: "oreo", name: "Oreo", img: "IMG_0239.jpeg" },
+      { id: "kitkat", name: "KitKat", img: "IMG_0236.jpeg" }
     ];
 
     const PRICES = { 6: 35, 12: 70 };
@@ -1475,10 +1479,6 @@
       orders = [];
     }
 
-    if (!localStorage.getItem("dz_owner_pin")) {
-      localStorage.setItem("dz_owner_pin", "1234");
-    }
-
     FLAVOURS.forEach((f) => {
       boxCounts[f.id] = 0;
       menuSizes[f.id] = 6;
@@ -1486,6 +1486,10 @@
 
     function escapeJsAttr(str) {
       return String(str).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    }
+
+    function isUuid(id) {
+      return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(id || ""));
     }
 
     function saveBag() {
@@ -1533,12 +1537,17 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
-    function showOwnerDashboardView() {
+    async function showOwnerDashboardView() {
       closeBagDrawer();
       hideAllMainViews();
       document.getElementById("ownerDashboardSection")?.classList.add("active");
+      await syncOwnerAuthSession();
       syncOwnerGateUI();
-      renderOwnerDashboard();
+      if (ownerUnlocked) {
+        await dzFetchCloudOrders();
+      } else {
+        renderOwnerDashboard();
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
@@ -1688,532 +1697,6 @@
       const totalItems = bag.reduce((sum, item) => sum + item.qty, 0);
       const subtotal = getSubtotal();
 
-      const badge = document.getElementById("bagCount");
-      const drawerSubtotal = document.getElementById("drawerSubtotal");
-      const bagList = document.getElementById("bagItemsList");
-      const summaryList = document.getElementById("summaryItemsList");
-      const subtotalEl = document.getElementById("subtotalAmount");
-
-      if (badge) badge.textContent = totalItems;
-      if (drawerSubtotal) drawerSubtotal.textContent = `R${subtotal}`;
-      if (subtotalEl) subtotalEl.textContent = `R${subtotal}`;
-
-      if (bagList) {
-        if (bag.length === 0) {
-          bagList.innerHTML = `<p class="empty-bag">Your bag is empty.</p>`;
-        } else {
-          bagList.innerHTML = bag.map((item, idx) => `
-            <div class="bag-item">
-              <div class="bag-item-top">
-                <span>${item.title}</span>
-                <span>R${item.price * item.qty}</span>
-              </div>
-              <p class="bag-item-details">${item.details}</p>
-              <div class="bag-item-actions">
-                <div class="qty-controls" style="margin:0;">
-                  <button type="button" class="qty-btn" onclick="changeBagQty(${idx}, -1)">−</button>
-                  <span class="qty-count">${item.qty}</span>
-                  <button type="button" class="qty-btn" onclick="changeBagQty(${idx}, 1)">+</button>
-                </div>
-                <button type="button" class="remove-btn" onclick="removeBagItem(${idx})">Remove</button>
-              </div>
-            </div>
-          `).join("");
-        }
-      }
-
-      if (summaryList) {
-        if (bag.length === 0) {
-          summaryList.innerHTML = `<p class="summary-flavours">Your bag is empty.</p>`;
-        } else {
-          summaryList.innerHTML = bag.map((item) => `
-            <div class="summary-item">
-              <div class="summary-item-info">
-                <strong>${item.title} × ${item.qty}</strong>
-                <span class="summary-flavours">${item.details}</span>
-              </div>
-              <span class="summary-price">R${item.price * item.qty}</span>
-            </div>
-          `).join("");
-        }
-      }
-
-      toggleDeliveryFields();
-    }
-
-    function toggleDeliveryFields() {
-      const checked = document.querySelector('input[name="fulfillment"]:checked');
-      const mode = checked ? checked.value : "pickup";
-      const deliveryFields = document.getElementById("deliveryFields");
-      const feeEl = document.getElementById("fulfillmentFee");
-      const totalEl = document.getElementById("totalAmount");
-      const subtotal = getSubtotal();
-
-      if (deliveryFields) {
-        deliveryFields.style.display = mode === "delivery" ? "block" : "none";
-      }
-
-      if (mode === "delivery") {
-        if (feeEl) feeEl.textContent = `R${DELIVERY_FEE}`;
-        if (totalEl) totalEl.textContent = `R${subtotal + DELIVERY_FEE}`;
-      } else {
-        if (feeEl) feeEl.textContent = "Pickup (Free)";
-        if (totalEl) totalEl.textContent = `R${subtotal}`;
-      }
-    }
-
-    function autoSwitchToPickupIfOutsideArea() {
-      const deliveryRadio = document.querySelector('input[name="fulfillment"][value="delivery"]');
-      const pickupRadio = document.querySelector('input[name="fulfillment"][value="pickup"]');
-      const suburbInput = document.getElementById("suburb");
-      const suburbError = document.getElementById("suburbError");
-
-      if (!deliveryRadio?.checked || !suburbInput) return;
-
-      const value = suburbInput.value.trim();
-      if (!value) return;
-
-      if (!isAreaCovered(value)) {
-        if (pickupRadio) pickupRadio.checked = true;
-        toggleDeliveryFields();
-        if (suburbError) {
-          suburbError.textContent = `"${value}" isn't in our local delivery zones — switched automatically to Local Pickup (Free).`;
-        }
-      } else if (suburbError) {
-        suburbError.textContent = "";
-      }
-    }
-
-    function getNextOrderNumber() {
-      const current = parseInt(localStorage.getItem("dz_order_counter") || "0", 10);
-      const next = current + 1;
-      localStorage.setItem("dz_order_counter", String(next));
-      return next;
-    }
-
-    function formatPaymentReference(customerName, orderNum) {
-      const padded = String(orderNum).padStart(3, "0");
-      const firstName = (customerName || "Customer").trim().split(/\s+/)[0] || "Customer";
-      const cleanName = firstName.replace(/[^a-zA-Z0-9_-]/g, "") || "Customer";
-      return `D${padded}+${cleanName}`;
-    }
-
-    function copyText(elementId, btn) {
-      const text = document.getElementById(elementId)?.textContent.trim();
-      if (!text) return;
-
-      if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(text).then(() => flashCopied(btn)).catch(() => fallbackCopy(text, btn));
-      } else {
-        fallbackCopy(text, btn);
-      }
-    }
-
-    function fallbackCopy(text, btn) {
-      const temp = document.createElement("textarea");
-      temp.value = text;
-      temp.style.position = "fixed";
-      temp.style.left = "-9999px";
-      document.body.appendChild(temp);
-      temp.select();
-      document.execCommand("copy");
-      document.body.removeChild(temp);
-      flashCopied(btn);
-    }
-
-    function flashCopied(btn) {
-      if (!btn) return;
-      const original = btn.textContent;
-      btn.textContent = "Copied!";
-      setTimeout(() => (btn.textContent = original), 1500);
-    }
-
-    function handlePopPreview(input) {
-      const status = document.getElementById("popStatus");
-      const file = input.files?.[0];
-      if (!status) return;
-
-      if (!file) {
-        status.textContent = "";
-        return;
-      }
-
-      const valid = file.type.startsWith("image/") || file.type === "application/pdf";
-      if (!valid) {
-        status.textContent = "Please choose an image or PDF file.";
-        input.value = "";
-        return;
-      }
-
-      status.textContent = `Selected: ${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
-    }
-
-    function submitPop(event) {
-      event.preventDefault();
-      const ref = document.getElementById("popRef")?.value.trim();
-      const file = document.getElementById("popFile")?.files?.[0];
-      const status = document.getElementById("popStatus");
-
-      if (!ref || !file) {
-        if (status) status.textContent = "Please enter your payment reference and attach a file.";
-        return;
-      }
-
-      localStorage.setItem("dz_last_ref", ref);
-      const popLabel = `${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
-
-      const matchingOrder = orders.find((o) => o.ref.toLowerCase() === ref.toLowerCase()) || orders[0];
-      if (matchingOrder) {
-        matchingOrder.popFile = popLabel;
-        if (matchingOrder.status === "Pending EFT") {
-          matchingOrder.status = "POP Attached";
-        }
-        saveOrders();
-        renderOwnerDashboard();
-      }
-
-      if (status) {
-        status.textContent = `Attached "${popLabel}" under reference ${ref}. Dough Zee will confirm once payment reflects.`;
-      }
-    }
-
-    function syncOwnerGateUI() {
-      const pinGate = document.getElementById("ownerPinGate");
-      const panel = document.getElementById("ownerDashboardPanel");
-      const lockBtn = document.getElementById("lockOwnerBtn");
-
-      if (pinGate) pinGate.style.display = ownerUnlocked ? "none" : "block";
-      if (panel) panel.style.display = ownerUnlocked ? "flex" : "none";
-      if (lockBtn) lockBtn.style.display = ownerUnlocked ? "inline-block" : "none";
-    }
-
-    function getStatusBadgeClass(status) {
-      if (status === "Paid / Confirmed") return "status-pill paid";
-      if (status === "Completed") return "status-pill completed";
-      return "status-pill";
-    }
-
-    function renderOwnerDashboard() {
-      const totalEl = document.getElementById("statTotalOrders");
-      const pendingEl = document.getElementById("statPendingOrders");
-      const popEl = document.getElementById("statPopOrders");
-      const revEl = document.getElementById("statConfirmedRevenue");
-      const listEl = document.getElementById("ownerOrdersList");
-
-      const totalCount = orders.length;
-      const pendingCount = orders.filter((o) => o.status === "Pending EFT").length;
-      const popCount = orders.filter((o) => o.status === "POP Attached").length;
-      const confirmedRevenue = orders
-        .filter((o) => o.status === "Paid / Confirmed" || o.status === "Completed")
-        .reduce((sum, o) => sum + (Number(o.total) || 0), 0);
-
-      if (totalEl) totalEl.textContent = String(totalCount);
-      if (pendingEl) pendingEl.textContent = String(pendingCount);
-      if (popEl) popEl.textContent = String(popCount);
-      if (revEl) revEl.textContent = `R${confirmedRevenue}`;
-
-      if (!listEl) return;
-
-      const filtered = activeOrderFilter === "all"
-        ? orders
-        : orders.filter((o) => o.status === activeOrderFilter);
-
-      if (filtered.length === 0) {
-        listEl.innerHTML = `<p class="summary-flavours">No orders match this view yet.</p>`;
-        return;
-      }
-
-      listEl.innerHTML = filtered.map((order) => {
-        const itemsHtml = (order.items || [])
-          .map((item) => `<div><strong>${item.title} × ${item.qty}</strong> — R${item.price * item.qty} <span style="color:#666;">(${item.details})</span></div>`)
-          .join("");
-
-        const fulfillmentText = order.fulfillment === "delivery"
-          ? `Delivery (+R35) · ${order.streetAddress}, ${order.suburb}`
-          : "Local Pickup (Free)";
-
-        return `
-          <div class="owner-order-card">
-            <div class="owner-order-top">
-              <div>
-                <strong>${order.ref}</strong> &middot; <span>${order.customerName}</span>
-                <div style="font-size:0.78rem; color:#666;">${order.createdAt}</div>
-              </div>
-              <span class="${getStatusBadgeClass(order.status)}">${order.status}</span>
-            </div>
-
-            <div class="owner-order-meta">
-              <div><strong>Phone:</strong> ${order.phone}</div>
-              <div><strong>Fulfillment:</strong> ${fulfillmentText}</div>
-              ${order.notes ? `<div><strong>Notes:</strong> ${order.notes}</div>` : ""}
-              <div><strong>POP:</strong> ${order.popFile || "Not attached yet"}</div>
-              <div><strong>Total:</strong> <strong>R${order.total}</strong></div>
-            </div>
-
-            <div class="owner-order-items">${itemsHtml}</div>
-
-            <div class="owner-actions-row">
-              <button type="button" class="owner-mini-btn primary" onclick="updateOrderStatus('${order.id}', 'Paid / Confirmed')">Mark Paid</button>
-              <button type="button" class="owner-mini-btn" onclick="updateOrderStatus('${order.id}', 'Completed')">Mark Completed</button>
-              <button type="button" class="owner-mini-btn" onclick="copySingleOrder('${order.id}')">Copy Order</button>
-              <button type="button" class="owner-mini-btn danger" onclick="deleteOrder('${order.id}')">Delete</button>
-            </div>
-          </div>
-        `;
-      }).join("");
-    }
-
-    function updateOrderStatus(orderId, nextStatus) {
-      const target = orders.find((o) => o.id === orderId);
-      if (!target) return;
-      target.status = nextStatus;
-      saveOrders();
-      renderOwnerDashboard();
-      const fb = document.getElementById("ownerDashboardFeedback");
-      if (fb) fb.textContent = `${target.ref} updated to "${nextStatus}".`;
-    }
-
-    function deleteOrder(orderId) {
-      orders = orders.filter((o) => o.id !== orderId);
-      saveOrders();
-      renderOwnerDashboard();
-      const fb = document.getElementById("ownerDashboardFeedback");
-      if (fb) fb.textContent = "Order removed from dashboard.";
-    }
-
-    function formatOrderPlainText(order) {
-      const lines = [
-        `DOUGHZEE Order: ${order.ref} (${order.status})`,
-        `Customer: ${order.customerName} | ${order.phone}`,
-        `Fulfillment: ${order.fulfillment === "delivery" ? `Delivery (+R35) - ${order.streetAddress}, ${order.suburb}` : "Local Pickup (Free)"}`,
-        `Items: ${(order.items || []).map((i) => `${i.title} x${i.qty} [R${i.price * i.qty}]`).join("; ")}`,
-        `Total: R${order.total}`,
-        `POP: ${order.popFile || "Pending"}`
-      ];
-      if (order.notes) lines.push(`Notes: ${order.notes}`);
-      return lines.join("\n");
-    }
-
-    function copySingleOrder(orderId) {
-      const target = orders.find((o) => o.id === orderId);
-      if (!target) return;
-      const text = formatOrderPlainText(target);
-      const fb = document.getElementById("ownerDashboardFeedback");
-      if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(text).then(() => {
-          if (fb) fb.textContent = `Copied ${target.ref} summary.`;
-        });
-      }
-    }
-
-    document.getElementById("suburb")?.addEventListener("blur", autoSwitchToPickupIfOutsideArea);
-    document.getElementById("suburb")?.addEventListener("change", autoSwitchToPickupIfOutsideArea);
-
-    document.getElementById("ownerPinForm")?.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const input = document.getElementById("ownerPinInput");
-      const err = document.getElementById("ownerPinError");
-      const savedPin = localStorage.getItem("dz_owner_pin") || "1234";
-
-      if (input?.value.trim() === savedPin) {
-        ownerUnlocked = true;
-        if (err) err.textContent = "";
-        if (input) input.value = "";
-        syncOwnerGateUI();
-        renderOwnerDashboard();
-      } else if (err) {
-        err.textContent = "Incorrect PIN.";
-      }
-    });
-
-    document.getElementById("lockOwnerBtn")?.addEventListener("click", () => {
-      ownerUnlocked = false;
-      syncOwnerGateUI();
-    });
-
-    document.getElementById("backFromOwnerBtn")?.addEventListener("click", showShopView);
-
-    document.getElementById("ownerFilterBar")?.addEventListener("click", (e) => {
-      const chip = e.target.closest(".filter-chip");
-      if (!chip) return;
-      activeOrderFilter = chip.dataset.filter || "all";
-      document.querySelectorAll("#ownerFilterBar .filter-chip").forEach((c) => {
-        c.classList.toggle("active", c === chip);
-      });
-      renderOwnerDashboard();
-    });
-
-    document.getElementById("changePinBtn")?.addEventListener("click", () => {
-      const nextPin = prompt("Set a new 4-digit Owner PIN:");
-      if (!nextPin) return;
-      const cleaned = nextPin.trim();
-      if (cleaned.length < 4) {
-        alert("Please use at least 4 characters for your PIN.");
-        return;
-      }
-      localStorage.setItem("dz_owner_pin", cleaned);
-      const fb = document.getElementById("ownerDashboardFeedback");
-      if (fb) fb.textContent = "Owner PIN updated.";
-    });
-
-    document.getElementById("copyAllOrdersBtn")?.addEventListener("click", () => {
-      const fb = document.getElementById("ownerDashboardFeedback");
-      if (orders.length === 0) {
-        if (fb) fb.textContent = "No orders to copy.";
-        return;
-      }
-      const combined = orders.map(formatOrderPlainText).join("\n\n---\n\n");
-      if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(combined).then(() => {
-          if (fb) fb.textContent = `Copied ${orders.length} order(s) to clipboard.`;
-        });
-      }
-    });
-
-    document.getElementById("clearOrdersBtn")?.addEventListener("click", () => {
-      if (!confirm("Clear all saved orders from this browser?")) return;
-      orders = [];
-      saveOrders();
-      renderOwnerDashboard();
-      const fb = document.getElementById("ownerDashboardFeedback");
-      if (fb) fb.textContent = "All saved orders cleared.";
-    });
-
-    document.addEventListener("click", (e) => {
-      if (e.target.closest("#openBagBtn, .cart-Link")) {
-        e.preventDefault();
-        openBagDrawer();
-      } else if (e.target.closest("#closeBagBtn") || e.target.id === "drawerOverlay") {
-        closeBagDrawer();
-      } else if (e.target.closest("#goToCheckoutBtn")) {
-        e.preventDefault();
-        proceedToCheckout();
-      } else if (e.target.closest("#backToShopBtn")) {
-        showShopView();
-      } else if (e.target.closest("#openOwnerDashLink, #footerOwnerDashLink")) {
-        e.preventDefault();
-        document.getElementById("dropdown-menu")?.classList.remove("open");
-        const toggle = document.getElementById("menuToggleBtn");
-        if (toggle) toggle.innerHTML = "&#9776;";
-        showOwnerDashboardView();
-      } else if (e.target.closest("#add-box-btn")) {
-        addCustomBox();
-      } else if (e.target.closest("#menuToggleBtn")) {
-        const nav = document.getElementById("dropdown-menu");
-        const isOpen = nav?.classList.toggle("open");
-        e.target.closest("#menuToggleBtn").innerHTML = isOpen ? "&times;" : "&#9776;";
-      } else if (e.target.closest(".menu-link")) {
-        const shopView = document.getElementById("shopView");
-        if (shopView && shopView.style.display === "none") {
-          showShopView();
-        }
-        document.getElementById("dropdown-menu")?.classList.remove("open");
-        const toggle = document.getElementById("menuToggleBtn");
-        if (toggle) toggle.innerHTML = "&#9776;";
-      }
-    });
-
-    document.getElementById("checkoutForm")?.addEventListener("submit", (e) => {
-      e.preventDefault();
-      document.querySelectorAll(".error-msg").forEach((el) => (el.textContent = ""));
-
-      const firstName = document.getElementById("firstName")?.value.trim() || "";
-      const lastName = document.getElementById("lastName")?.value.trim() || "";
-      const phone = document.getElementById("phone")?.value.trim() || "";
-      let fulfillment = document.querySelector('input[name="fulfillment"]:checked')?.value || "pickup";
-      const streetAddress = document.getElementById("streetAddress")?.value.trim() || "";
-      let suburb = document.getElementById("suburb")?.value.trim() || "";
-      const notes = document.getElementById("orderNotes")?.value.trim() || "";
-      const feedback = document.getElementById("checkoutFeedback");
-
-      if (bag.length === 0) {
-        if (feedback) feedback.textContent = "Add at least one box or pack of mini donuts to your bag first.";
-        return;
-      }
-
-      let valid = true;
-      if (!firstName) {
-        document.getElementById("firstNameError").textContent = "First name is required.";
-        valid = false;
-      }
-      if (!lastName) {
-        document.getElementById("lastNameError").textContent = "Last name is required.";
-        valid = false;
-      }
-      if (!phone) {
-        document.getElementById("phoneError").textContent = "Phone number is required.";
-        valid = false;
-      }
-      if (fulfillment === "delivery") {
-        if (!streetAddress) {
-          document.getElementById("addressError").textContent = "Street address is required for delivery.";
-          valid = false;
-        }
-        if (!suburb) {
-          document.getElementById("suburbError").textContent = "Suburb is required for delivery.";
-          valid = false;
-        } else if (!isAreaCovered(suburb)) {
-          const pickupRadio = document.querySelector('input[name="fulfillment"][value="pickup"]');
-          if (pickupRadio) pickupRadio.checked = true;
-          fulfillment = "pickup";
-          toggleDeliveryFields();
-          document.getElementById("suburbError").textContent = `"${suburb}" is outside local delivery areas — switched to Local Pickup (Free).`;
-        }
-      }
-
-      if (!valid) return;
-
-      const subtotal = getSubtotal();
-      const total = fulfillment === "delivery" ? subtotal + DELIVERY_FEE : subtotal;
-      const ref = formatPaymentReference(firstName, getNextOrderNumber());
-      latestOrderRef = ref;
-
-      const newOrder = {
-        id: `ord-${Date.now()}`,
-        ref,
-        customerName: `${firstName} ${lastName}`.trim(),
-        phone,
-        fulfillment,
-        streetAddress: fulfillment === "delivery" ? streetAddress : "",
-        suburb: fulfillment === "delivery" ? suburb : "",
-        notes,
-        items: bag.map((item) => ({
-          title: item.title,
-          details: item.details,
-          price: item.price,
-          qty: item.qty
-        })),
-        total,
-        status: "Pending EFT",
-        popFile: "",
-        createdAt: new Date().toLocaleString("en-ZA", { dateStyle: "medium", timeStyle: "short" })
-      };
-
-      orders.unshift(newOrder);
-      saveOrders();
-      renderOwnerDashboard();
-
-      localStorage.setItem("dz_last_ref", ref);
-      if (document.getElementById("orderRef")) document.getElementById("orderRef").textContent = ref;
-      if (document.getElementById("popRef")) document.getElementById("popRef").value = ref;
-      if (feedback) feedback.textContent = `Order ready! Pay using reference ${ref} below.`;
-
-      const paymentSection = document.getElementById("paymentSection");
-      paymentSection?.classList.add("active");
-      paymentSection?.scrollIntoView({ behavior: "smooth" });
-    });
-
-    renderBoxBuilder();
-    renderMenu();
-    renderBagAndSummary();
-    renderOwnerDashboard();
-
-    const savedRef = localStorage.getItem("dz_last_ref");
-    if (savedRef) {
-      latestOrderRef = savedRef;
-      if (document.getElementById("orderRef")) document.getElementById("orderRef").textContent = savedRef;
-      if (document.getElementById("popRef")) document.getElementById("popRef").value = savedRef;
-    }
-  </script>
+      const badge = document.getElementById
 </body>
 </html>
