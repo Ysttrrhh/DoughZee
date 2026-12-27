@@ -365,29 +365,6 @@
       cursor: not-allowed;
     }
 
-    .size-row {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-
-    .size-btn {
-      padding: 5px 10px;
-      font-size: 0.78rem;
-      font-weight: 700;
-      border-radius: 999px;
-      border: 1.5px solid #f2dce5;
-      background: var(--white);
-      color: #555555;
-      cursor: pointer;
-    }
-
-    .size-btn.active {
-      border-color: var(--pink);
-      background: #ffe3ee;
-      color: var(--pink-dark);
-    }
-
     .add-btn {
       width: 100%;
       padding: 9px 12px;
@@ -1147,8 +1124,8 @@
   <div id="shopView">
     <section class="hero">
       <div class="hero-overlay">
-        <p class="hero-tag">DoughZee</p>
-        <h1>Mini donuts, made for sharing.</h1>
+        <p class="hero-tag">Sunday Drop</p>
+        <h1>Mini donuts, made to order.</h1>
         <a href="#flavours" class="hero-cta">SHOP THE DOUGH</a>
       </div>
     </section>
@@ -1177,7 +1154,7 @@
 
     <section class="section" id="flavours">
       <h2 class="section-title">Shop the Dough</h2>
-      <p class="section-sub">6 donuts for R35 &nbsp;&bull;&nbsp; 12 donuts for R70</p>
+      <p class="section-sub">6 donuts for R35</p>
 
       <div class="menu-grid" id="menu-grid"></div>
     </section>
@@ -1204,7 +1181,7 @@
         <details class="faq-item">
           <summary>What are your prices and flavours?</summary>
           <p>
-            A custom box of 6 is <strong>R35</strong>, or you can order <strong>6 for R35</strong> or <strong>12 for R70</strong> across <strong>Triple Chocolate</strong>, <strong>Glazed</strong>, <strong>Oreo</strong>, and <strong>KitKat</strong>.
+            A custom box of 6 is <strong>R35</strong>, or you can order a single-flavour pack of <strong>6 for R35</strong> across <strong>Triple Chocolate</strong>, <strong>Glazed</strong>, <strong>Oreo</strong>, and <strong>KitKat</strong>.
           </p>
         </details>
 
@@ -1496,7 +1473,7 @@
     </div>
   </footer>
 
-    <script>
+  <script>
     const SUPABASE_URL = "https://pgsozrldjeoxkzluqdxm.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_QJjD8KCQ5oe8HIDreFM53w_VwKmBdpD";
     const ORDERS_TABLE = "orders";
@@ -1513,7 +1490,7 @@
       { id: "kitkat", name: "KitKat", img: "IMG_0236.jpeg" }
     ];
 
-    const PRICES = { 6: 35, 12: 70 };
+    const PRICES = { 6: 35 };
     const DELIVERY_FEE = 25;
     const COVERED_AREAS = [
       "east lynne",
@@ -1525,7 +1502,6 @@
     ];
 
     let boxCounts = {};
-    let menuSizes = {};
     let bag = [];
     let orders = [];
     let popSignedUrls = {};
@@ -1550,7 +1526,6 @@
 
     FLAVOURS.forEach((f) => {
       boxCounts[f.id] = 0;
-      menuSizes[f.id] = 6;
     });
 
     function escapeHtml(str) {
@@ -1768,28 +1743,20 @@
       const grid = document.getElementById("menu-grid");
       if (!grid) return;
 
+      const size = 6;
+      const price = PRICES[size];
+
       grid.innerHTML = FLAVOURS.map((f) => {
-        const size = menuSizes[f.id];
-        const price = PRICES[size];
         const safeId = escapeJsAttr(f.id);
         const safeName = escapeJsAttr(f.name);
         return `
           <div class="donut-card">
             <img src="${escapeHtml(f.img)}" alt="${escapeHtml(f.name)}" />
             <h3>${escapeHtml(f.name)}</h3>
-            <div class="size-row">
-              <button type="button" class="size-btn ${size === 6 ? "active" : ""}" onclick="setMenuSize('${safeId}', 6)">6 · R35</button>
-              <button type="button" class="size-btn ${size === 12 ? "active" : ""}" onclick="setMenuSize('${safeId}', 12)">12 · R70</button>
-            </div>
-            <button type="button" class="add-btn" onclick="addMenuItem('${safeId}', '${safeName}', ${size}, ${price})">Add to Bag · R${price}</button>
+            <button type="button" class="add-btn" onclick="addMenuItem('${safeId}', '${safeName}', ${size}, ${price})">Add 6-Pack · R${price}</button>
           </div>
         `;
       }).join("");
-    }
-
-    function setMenuSize(id, size) {
-      menuSizes[id] = size;
-      renderMenu();
     }
 
     function addMenuItem(id, name, size, price) {
@@ -1827,6 +1794,36 @@
       renderBagAndSummary();
     }
 
+    function renderOrderSummary(items, subtotal, fulfillment, total, isEmptyFallback = false) {
+      const summaryList = document.getElementById("summaryItemsList");
+      const subtotalEl = document.getElementById("subtotalAmount");
+      const feeEl = document.getElementById("fulfillmentFee");
+      const totalEl = document.getElementById("totalAmount");
+
+      if (subtotalEl) subtotalEl.textContent = `R${subtotal}`;
+      if (feeEl) {
+        feeEl.textContent = fulfillment === "delivery" ? `R${DELIVERY_FEE}` : "Pickup (Free)";
+      }
+      if (totalEl) totalEl.textContent = `R${total}`;
+
+      if (!summaryList) return;
+
+      if (!items || items.length === 0) {
+        summaryList.innerHTML = `<p class="summary-flavours">${isEmptyFallback ? "Your bag is empty." : "No items."}</p>`;
+        return;
+      }
+
+      summaryList.innerHTML = items.map((item) => `
+        <div class="summary-item">
+          <div class="summary-item-info">
+            <strong>${escapeHtml(item.title)} × ${item.qty}</strong>
+            <span class="summary-flavours">${escapeHtml(item.details)}</span>
+          </div>
+          <span class="summary-price">R${item.price * item.qty}</span>
+        </div>
+      `).join("");
+    }
+
     function renderBagAndSummary() {
       const totalItems = bag.reduce((sum, item) => sum + item.qty, 0);
       const subtotal = getSubtotal();
@@ -1834,14 +1831,9 @@
       const badge = document.getElementById("bagCount");
       const drawerSubtotal = document.getElementById("drawerSubtotal");
       const bagList = document.getElementById("bagItemsList");
-      const summaryList = document.getElementById("summaryItemsList");
-      const subtotalEl = document.getElementById("subtotalAmount");
-      const feeEl = document.getElementById("fulfillmentFee");
-      const totalEl = document.getElementById("totalAmount");
 
       if (badge) badge.textContent = totalItems;
       if (drawerSubtotal) drawerSubtotal.textContent = `R${subtotal}`;
-      if (subtotalEl) subtotalEl.textContent = `R${subtotal}`;
 
       if (bagList) {
         if (bag.length === 0) {
@@ -1867,43 +1859,20 @@
         }
       }
 
-      if (summaryList) {
-        if (bag.length === 0 && lastPlacedOrder) {
-          summaryList.innerHTML = lastPlacedOrder.items.map((item) => `
-            <div class="summary-item">
-              <div class="summary-item-info">
-                <strong>${escapeHtml(item.title)} × ${item.qty}</strong>
-                <span class="summary-flavours">${escapeHtml(item.details)}</span>
-              </div>
-              <span class="summary-price">R${item.price * item.qty}</span>
-            </div>
-          `).join("");
-
-          if (subtotalEl) subtotalEl.textContent = `R${lastPlacedOrder.subtotal}`;
-          if (feeEl) {
-            feeEl.textContent = lastPlacedOrder.fulfillment === "delivery"
-              ? `R${DELIVERY_FEE}`
-              : "Pickup (Free)";
-          }
-          if (totalEl) totalEl.textContent = `R${lastPlacedOrder.total}`;
-          return;
-        }
-
-        if (bag.length === 0) {
-          summaryList.innerHTML = `<p class="summary-flavours">Your bag is empty.</p>`;
-        } else {
-          summaryList.innerHTML = bag.map((item) => `
-            <div class="summary-item">
-              <div class="summary-item-info">
-                <strong>${escapeHtml(item.title)} × ${item.qty}</strong>
-                <span class="summary-flavours">${escapeHtml(item.details)}</span>
-              </div>
-              <span class="summary-price">R${item.price * item.qty}</span>
-            </div>
-          `).join("");
-        }
+      if (bag.length === 0 && lastPlacedOrder) {
+        renderOrderSummary(
+          lastPlacedOrder.items,
+          lastPlacedOrder.subtotal,
+          lastPlacedOrder.fulfillment,
+          lastPlacedOrder.total
+        );
+        return;
       }
 
+      const checked = document.querySelector('input[name="fulfillment"]:checked');
+      const fulfillment = checked ? checked.value : "pickup";
+      const total = fulfillment === "delivery" ? subtotal + DELIVERY_FEE : subtotal;
+      renderOrderSummary(bag, subtotal, fulfillment, total, true);
       toggleDeliveryFields();
     }
 
@@ -1917,6 +1886,14 @@
 
       if (deliveryFields) {
         deliveryFields.style.display = mode === "delivery" ? "block" : "none";
+      }
+
+      if (bag.length === 0 && lastPlacedOrder) {
+        if (feeEl) {
+          feeEl.textContent = lastPlacedOrder.fulfillment === "delivery" ? `R${DELIVERY_FEE}` : "Pickup (Free)";
+        }
+        if (totalEl) totalEl.textContent = `R${lastPlacedOrder.total}`;
+        return;
       }
 
       if (mode === "delivery") {
@@ -2493,6 +2470,12 @@
       bag = [];
       saveBag();
       renderBagAndSummary();
+      renderOrderSummary(
+        lastPlacedOrder.items,
+        lastPlacedOrder.subtotal,
+        lastPlacedOrder.fulfillment,
+        lastPlacedOrder.total
+      );
 
       localStorage.setItem("dz_last_ref", ref);
       if (document.getElementById("orderRef")) document.getElementById("orderRef").textContent = ref;
