@@ -1496,7 +1496,7 @@
     </div>
   </footer>
 
-  <script>
+    <script>
     const SUPABASE_URL = "https://pgsozrldjeoxkzluqdxm.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_QJjD8KCQ5oe8HIDreFM53w_VwKmBdpD";
     const ORDERS_TABLE = "orders";
@@ -1532,6 +1532,7 @@
     let activeOrderFilter = "all";
     let ownerSession = null;
     let latestOrderRef = "";
+    let lastPlacedOrder = null;
 
     try {
       bag = JSON.parse(localStorage.getItem("dz_bag") || "[]");
@@ -1662,6 +1663,7 @@
     }
 
     function showShopView() {
+      lastPlacedOrder = null;
       hideAllMainViews();
       const shopView = document.getElementById("shopView");
       if (shopView) shopView.style.display = "block";
@@ -1688,6 +1690,7 @@
         return;
       }
 
+      lastPlacedOrder = null;
       if (warning) warning.textContent = "";
       closeBagDrawer();
       syncPolicyUI();
@@ -1833,6 +1836,8 @@
       const bagList = document.getElementById("bagItemsList");
       const summaryList = document.getElementById("summaryItemsList");
       const subtotalEl = document.getElementById("subtotalAmount");
+      const feeEl = document.getElementById("fulfillmentFee");
+      const totalEl = document.getElementById("totalAmount");
 
       if (badge) badge.textContent = totalItems;
       if (drawerSubtotal) drawerSubtotal.textContent = `R${subtotal}`;
@@ -1863,6 +1868,27 @@
       }
 
       if (summaryList) {
+        if (bag.length === 0 && lastPlacedOrder) {
+          summaryList.innerHTML = lastPlacedOrder.items.map((item) => `
+            <div class="summary-item">
+              <div class="summary-item-info">
+                <strong>${escapeHtml(item.title)} × ${item.qty}</strong>
+                <span class="summary-flavours">${escapeHtml(item.details)}</span>
+              </div>
+              <span class="summary-price">R${item.price * item.qty}</span>
+            </div>
+          `).join("");
+
+          if (subtotalEl) subtotalEl.textContent = `R${lastPlacedOrder.subtotal}`;
+          if (feeEl) {
+            feeEl.textContent = lastPlacedOrder.fulfillment === "delivery"
+              ? `R${DELIVERY_FEE}`
+              : "Pickup (Free)";
+          }
+          if (totalEl) totalEl.textContent = `R${lastPlacedOrder.total}`;
+          return;
+        }
+
         if (bag.length === 0) {
           summaryList.innerHTML = `<p class="summary-flavours">Your bag is empty.</p>`;
         } else {
@@ -2456,6 +2482,13 @@
       });
       orders.unshift(savedOrder);
       saveOrdersCache();
+
+      lastPlacedOrder = {
+        items: payload.items,
+        subtotal,
+        fulfillment,
+        total
+      };
 
       bag = [];
       saveBag();
