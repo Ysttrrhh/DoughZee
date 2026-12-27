@@ -1488,7 +1488,7 @@
     </div>
   </footer>
 
-  <script>
+    <script>
     const SUPABASE_URL = "https://pgsozrldjeoxkzluqdxm.supabase.co";
     const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_QJjD8KCQ5oe8HIDreFM53w_VwKmBdpD";
     const ORDERS_TABLE = "orders";
@@ -2430,11 +2430,9 @@
       if (submitBtn) submitBtn.disabled = true;
       if (feedback) feedback.textContent = "Saving order...";
 
-      const { data, error } = await sb
+      const { error } = await sb
         .from(ORDERS_TABLE)
-        .insert(payload)
-        .select()
-        .single();
+        .insert(payload);
 
       if (submitBtn) submitBtn.disabled = false;
 
@@ -2443,7 +2441,11 @@
         return;
       }
 
-      const savedOrder = normalizeOrderRow(data);
+      const savedOrder = normalizeOrderRow({
+        ...payload,
+        id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+        created_at: new Date().toISOString()
+      });
       orders.unshift(savedOrder);
       saveOrdersCache();
 
