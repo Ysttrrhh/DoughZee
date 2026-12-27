@@ -2014,10 +2014,10 @@
         return;
       }
 
-      const { error: updateError } = await sb
-        .from(ORDERS_TABLE)
-        .update({ pop_path: objectPath, status: "POP Attached" })
-        .eq("ref", ref);
+      const { error: updateError } = await sb.rpc("attach_order_pop", {
+        p_ref: ref,
+        p_pop_path: objectPath
+      });
 
       if (btn) btn.disabled = false;
       localStorage.setItem("dz_last_ref", ref);
@@ -2486,6 +2486,7 @@
         }
       }
     })();
-  </script>
+  </script>  
+  
 </body>
 </html>
